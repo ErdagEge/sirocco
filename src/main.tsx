@@ -58,6 +58,7 @@ import { paintSky } from './sky';
 import { wind } from './wind';
 import './style.css';
 import Surface from './surface/Surface';
+import { readSector, tons } from './surface/operations';
 import { readSurvey, deposits } from './surface/terrain';
 
 type Screen = 'Orbital view' | 'Site atlas' | 'Mission log';
@@ -290,6 +291,10 @@ function App() {
   const site = sites[selected],
     info = telemetry(site, time);
   const report = useMemo(() => (onGround ? null : readSurvey(selected)), [onGround, selected]);
+  const logistics = useMemo(
+    () => (report?.scanned ? readSector(selected, report) : null),
+    [selected, report],
+  );
   const orbital = screen === 'Orbital view';
   function open(which: 'help' | 'site') {
     setMode(which);
@@ -592,6 +597,20 @@ function App() {
                       title="Settlements"
                       value={String(report?.colonies.length ?? 0)}
                     />
+                    {logistics && (
+                      <>
+                        <Data
+                          icon={<Activity />}
+                          title="Supply routes"
+                          value={String(logistics.fields.filter((f) => f.run).length)}
+                        />
+                        <Data
+                          icon={<Gauge />}
+                          title="Stockpile"
+                          value={tons(logistics.fields.reduce((sum, f) => sum + f.delivered, 0))}
+                        />
+                      </>
+                    )}
                   </dl>
                   <button className="cta" onClick={descend}>
                     Descend to surface <ArrowDownToLine />
@@ -631,6 +650,18 @@ function App() {
                   field work. Drag to orbit the terrain, switch to overhead or zoom. Scan minerals
                   to unlock construction. Scan results and settlements are stored in this browser
                   for each site.
+                </p>
+                <h3>Harvest and signals</h3>
+                <p>
+                  After scanning, open Harvest. Choose a deposit and a depot. Follow a crew or view
+                  the route network. Cargo enters the stockpile when the crew unloads. Recall a crew
+                  to end its route after delivery.
+                </p>
+                <p>
+                  Use Signals to follow seismic contacts or simulate a storm. Crews stop during peak
+                  winds and within 110 m of a burrowing creature. Pause the surface clock or cycle
+                  between 1×, 2× and 5×. Operations pause while you are in orbit or the tab is
+                  hidden.
                 </p>
                 <h3>Survey sites</h3>
                 <p>

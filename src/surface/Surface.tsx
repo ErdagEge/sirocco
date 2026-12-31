@@ -20,6 +20,8 @@ import {
   Check,
   Volume2,
   VolumeX,
+  Truck,
+  Activity,
 } from 'lucide-react';
 import { clamp, coords, pad, sites } from '../model';
 import {
@@ -37,6 +39,9 @@ import {
 } from './terrain';
 import { createEngine } from './engine';
 import './surface.css';
+import { useSector } from './useSector';
+import { contact, deploy, recall, attract, replan, left } from './operations';
+import { Harvest, Signals, Instruments } from './Console';
 
 type Props = { id: number; exit: () => void; sound: boolean; toggle: () => void };
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -51,6 +56,10 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null),
     labels = useRef<HTMLDivElement>(null);
   const engine = useRef<ReturnType<typeof createEngine> | null>(null);
+  const [panel, setPanel] = useState<'Survey' | 'Harvest' | 'Signals'>('Survey');
+  const [field, setField] = useState(0);
+  const [depot, setDepot] = useState<string | null>(null);
+  const deck = useRef<HTMLElement>(null);
   const [flat, setFlat] = useState(false);
   const [progress, setProgress] = useState(() => (reduced() ? 1 : 0));
   const [survey, save] = useState<Survey>(() => readSurvey(id));
@@ -129,6 +138,55 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
       valid: !invalid,
     });
   }, [flight, sweep, scanned, ore, colonies, candidate, invalid, base, top]);
+  const controls = useSector(id, survey, landed, engine);
+  const { sector, act, pause } = controls;
+  const underway = base >= 0 && sector.fields.some((f) => f.run?.home === colonies[base]?.name);
+  function switchPanel(next: typeof panel) {
+    if (next === 'Harvest' && ore >= 0) setField(ore);
+    setPanel(next);
+    inspect(-1);
+    select(-1);
+    confirmRemove(false);
+    collapse(false);
+    deck.current?.scrollTo(0, 0);
+  }
+  function watch(i: number) {
+    switchPanel('Harvest');
+    setField(i);
+    map(false);
+    if (sector.fields[i].run) engine.current?.track(i);
+    else engine.current?.focus(nodes[i]);
+  }
+  function manageDepot() {
+    const home = colonies[base];
+    const choices = sector.fields
+      .map((f, i) => ({ f, i }))
+      .sort((a, b) => distance(home, a.f.ore) - distance(home, b.f.ore));
+    const active = choices.find(({ f }) => f.run?.home === home.name);
+    const choice = active ?? choices.find(({ f }) => !f.run && left(f) > 0);
+    setDepot(home.name);
+    switchPanel('Harvest');
+    if (choice) setField(choice.i);
+  }
+  function launch() {
+    act((s) => deploy(s, field, depot, survey));
+    pause(false);
+    map(false);
+    engine.current?.track(field);
+  }
+  function watchSignal() {
+    switchPanel('Signals');
+    map(false);
+    engine.current?.track('contact');
+  }
+  function network() {
+    map(true);
+    engine.current?.map();
+  }
+  function leave() {
+    controls.persist();
+    exit();
+  }
   function skip() {
     cancelAnimationFrame(flightFrame.current);
     setProgress(1);
@@ -153,6 +211,12 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
     map(false);
   }
   function showOre(i: number) {
+    if (panel === 'Harvest') {
+      watch(i);
+      return;
+    }
+    setPanel('Survey');
+    setField(i);
     select(i);
     inspect(-1);
     collapse(false);
@@ -161,6 +225,7 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
     engine.current?.focus(nodes[i]);
   }
   function showColony(i: number) {
+    setPanel('Survey');
     select(-1);
     inspect(i);
     collapse(false);
@@ -186,7 +251,10 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
     if (!candidate || invalid || duplicate || tip || !name.trim() || colonies.length >= capacity)
       return;
     const settled = { ...candidate, name: name.trim() };
-    saveSurvey({ scanned: true, colonies: [...colonies, settled] });
+    const updated = [...colonies, settled];
+    saveSurvey({ scanned: true, colonies: updated });
+    setDepot(settled.name);
+    act((s) => replan(s, updated));
     place(undefined);
     inspect(colonies.length);
     select(-1);
@@ -206,7 +274,10 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
       inspect(-1);
       select(-1);
       recenter();
-    } else exit();
+    } else if (panel !== 'Survey') {
+      switchPanel('Survey');
+      recenter();
+    } else leave();
   }
   function move(e: PointerEvent<HTMLCanvasElement>) {
     const before = drag.current.get(e.pointerId);
@@ -304,6 +375,7 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
             nodes.map((d, i) => (
               <button
                 key={'ore' + i}
+                data-deposit={i}
                 data-x={d.x}
                 data-z={d.z}
                 aria-label={'Inspect deposit ' + pad(i + 1)}
@@ -327,6 +399,29 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
               {c.name}
             </button>
           ))}
+          {!candidate &&
+            sweep < 0 &&
+            sector.fields.map(
+              ({ run }, i) =>
+                run && (
+                  <button
+                    key={'unit' + i}
+                    data-target={i}
+                    className="unitPin"
+                    onClick={() => watch(i)}
+                    aria-label={'Follow harvester ' + pad(i + 1)}
+                  >
+                    <Truck />
+                    H–{pad(i + 1)}
+                  </button>
+                ),
+            )}
+          {!candidate && sweep < 0 && contact(sector).amplitude > 0 && (
+            <button className="quakePin" data-target="contact" onClick={watchSignal}>
+              <Activity />
+              Seismic
+            </button>
+          )}
           {candidate && (
             <span className="plotPin" data-x={candidate.x} data-z={candidate.z}>
               <LocateFixed />
@@ -365,14 +460,15 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
       ) : (
         <>
           <div className="flightbar">
-            <button onClick={exit} autoFocus>
+            <button onClick={leave} autoFocus>
               <Orbit />
               Return to orbit
             </button>
-            <small>
-              {flat ? 'Topographic map' : 'Surface survey'} &nbsp; / &nbsp; Khepri &nbsp; + &nbsp;{' '}
-              {pad(id + 1)}
-            </small>
+            <Instruments
+              controls={controls}
+              disabled={!!candidate || sweep >= 0}
+              open={() => switchPanel('Signals')}
+            />
             <button aria-label="Wind ambience" aria-pressed={sound} onClick={toggle}>
               {sound ? <Volume2 /> : <VolumeX />}
             </button>
@@ -409,7 +505,7 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
               <Focus />
             </button>
           </div>
-          <aside className={'surveyDeck ' + (collapsed ? 'closed' : '')}>
+          <aside ref={deck} className={'surveyDeck ' + (collapsed ? 'closed' : '')}>
             <button
               className="deckTitle"
               aria-expanded={!collapsed}
@@ -423,6 +519,29 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
             </button>
             {!collapsed && (
               <div className="deckBody">
+                {!candidate && sweep < 0 && (
+                  <div role="group" className="modes" aria-label="Operations panel">
+                    {(['Survey', 'Harvest', 'Signals'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        aria-pressed={panel === tab}
+                        onClick={() => {
+                          switchPanel(tab);
+                          if (tab === 'Survey') recenter();
+                        }}
+                      >
+                        {tab === 'Survey' ? (
+                          <ScanLine />
+                        ) : tab === 'Harvest' ? (
+                          <Truck />
+                        ) : (
+                          <Activity />
+                        )}
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {candidate ? (
                   <form
                     onSubmit={(e) => {
@@ -468,6 +587,35 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                       Cancel
                     </button>
                   </form>
+                ) : panel === 'Signals' && sweep < 0 ? (
+                  <Signals
+                    s={sector}
+                    trigger={() => {
+                      act((s) => ({ ...s, weather: 2 }));
+                      pause(false);
+                      recenter();
+                    }}
+                    clear={() => act((s) => ({ ...s, weather: -82 }))}
+                    track={watchSignal}
+                    lure={() => {
+                      act((s) => ({ ...attract(s), crossing: 2 }));
+                      pause(false);
+                      watchSignal();
+                    }}
+                  />
+                ) : panel === 'Harvest' && scanned && sweep < 0 ? (
+                  <Harvest
+                    s={sector}
+                    index={field}
+                    home={depot}
+                    colonies={colonies}
+                    setHome={setDepot}
+                    choose={watch}
+                    launch={launch}
+                    stop={() => act((s) => recall(s, field))}
+                    track={() => watch(field)}
+                    overview={network}
+                  />
                 ) : base >= 0 ? (
                   <section>
                     <div className="minor">
@@ -487,8 +635,11 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                       {meters(colonies[base])} from sector center ·{' '}
                       {slope(id, colonies[base]).toFixed(1)}° slope
                     </p>
+                    <button className="cta" onClick={manageDepot}>
+                      Manage supply routes <Truck />
+                    </button>
                     <button
-                      className="cta"
+                      className="outline"
                       onClick={() => {
                         inspect(-1);
                         recenter();
@@ -496,14 +647,21 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                     >
                       Survey overview <Map />
                     </button>
+                    {underway && (
+                      <p>Recall the crew and wait for unloading before removing this depot.</p>
+                    )}
                     <button
                       className="plain"
+                      disabled={underway}
                       onClick={() => {
                         if (!remove) {
                           confirmRemove(true);
                           return;
                         }
-                        saveSurvey({ ...survey, colonies: colonies.filter((_, i) => i !== base) });
+                        const remaining = colonies.filter((_, i) => i !== base);
+                        if (depot === colonies[base].name) setDepot(null);
+                        act((s) => replan(s, remaining));
+                        saveSurvey({ ...survey, colonies: remaining });
                         inspect(-1);
                         confirmRemove(false);
                         recenter();
@@ -525,8 +683,8 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                     ) : !scanned ? (
                       <>
                         <p>
-                          Send a ground pulse to locate mineral reserves and find a site for your
-                          first settlement.
+                          Scan the terrain to deploy harvesters, establish supply routes or place a
+                          settlement.
                         </p>
                         <button className="cta" onClick={runScan}>
                           <ScanLine />
@@ -564,6 +722,9 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                             Depth {nodes[ore].depth} m · Radius {nodes[ore].radius} m
                           </p>
                         )}
+                        <button className="outline" onClick={() => switchPanel('Harvest')}>
+                          Harvester control <Truck />
+                        </button>
                         <button
                           className="cta"
                           disabled={colonies.length >= capacity}
@@ -594,7 +755,7 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                     ))}
                   </>
                 )}
-                {unsaved && (
+                {(unsaved || controls.failed) && (
                   <p role="alert">
                     Storage unavailable. Changes will last only until you leave the surface.
                   </p>

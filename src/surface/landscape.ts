@@ -117,6 +117,10 @@ export function makeTerrain(site: number) {
     bases: { value: Array.from({ length: capacity + 1 }, () => new T.Vector3(0, 0, 0)) },
     sun: { value: solar },
     sweep: { value: -1 },
+    front: { value: new T.Vector2() },
+    quake: { value: new T.Vector4() },
+    trail: { value: Array.from({ length: 9 }, () => new T.Vector2()) },
+    crawlers: { value: resources.map(() => new T.Vector3()) },
     scanned: { value: 0 },
     build: { value: 0 },
     selected: { value: -1 },
@@ -132,15 +136,29 @@ export function makeTerrain(site: number) {
       vertexShader: `
     attribute vec3 terrain;
     varying vec3 n,p,geo;
+    uniform vec4 quake;
+    uniform float build;
     void main(){
      p=position;n=normal;geo=terrain;
-     gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+     // Lift loose sand above a contact. Keep the surveying grid and bedrock fixed.
+     if(quake.z>0. && build<.5){
+       vec2 offset=p.xz-quake.xy;
+       float r=length(offset);
+       float swell=quake.z*(1.-geo.x)*exp(-r*r*.0012);
+       p.y+=swell*(6.2+1.6*cos(r*.28-quake.w*4.));
+       n.xz+=offset*swell*.016;
+     }
+     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
       fragmentShader:
         common +
         `
     varying vec3 n,p,geo;
     uniform float sweep,scanned,build,limit,selected;
+    uniform vec4 quake;
+    uniform vec2 front;
+    uniform vec2 trail[9];
+    uniform vec3 crawlers[5];
     uniform vec3 ore[5],tint[5],footprint,bases[${capacity + 1}];
     float stripe(float d,float radius,float width){
       return 1.-smoothstep(width,width+max(1.,fwidth(d)),abs(d-radius));
@@ -188,6 +206,13 @@ export function makeTerrain(site: number) {
       float fog=1.-exp(-path*.000395);
       color=mix(color,haze(ray),fog*(.988+.012*noise(p.xz*.001)));
       color+=(hash(gl_FragCoord.xy)-.5)*.029;
+      if(front.y>0.){
+        float stormLine=front.x-p.z-.25*p.x+(sand-.5)*90.;
+        float shadow=smoothstep(-450.,-20.,stormLine);
+        color*=1.-front.y*shadow*.24;
+        float cloud=smoothstep(0.,280.,stormLine);
+        color=mix(color,vec3(.67,.308,.11)+.15*(sand-.5),cloud*front.y*.78);
+      }
       float r=length(p.xz);
       if(scanned>0.||sweep>=0.){
        for(int i=0;i<5;i++){
@@ -204,6 +229,29 @@ export function makeTerrain(site: number) {
        color=mix(color,vec3(1.,.92,.5),min(1.,band*.66+stripe(r,sweep,2.)));
        float line=abs(fract(p.y*.14)-.5);
        if(r<sweep)color+=vec3(.2,.19,.1)*(1.-smoothstep(.01,.085,line));
+      }
+      for(int i=0;i<5;i++){
+        vec3 unit=crawlers[i];
+        if(unit.z>0.){
+          vec2 offset=p.xz-unit.xy;
+          float shadow=1.-smoothstep(9.,22.,length(offset+sun.xz*6.));
+          color*=1.-shadow*.66;
+        }
+      }
+      if(quake.z>0.){
+        float d=distance(p.xz,quake.xy);
+        float pulse=fract(quake.w*.62)*164.;
+        float echoes=stripe(d,pulse,1.)*(1.-pulse/164.)+stripe(d,23.,1.2);
+        float wake=0.;
+        for(int i=1;i<9;i++){
+          vec2 seg=trail[i]-trail[i-1],a=p.xz-trail[i-1];
+          float t=clamp(dot(a,seg)/max(.1,dot(seg,seg)),0.,1.);
+          float r=length(a-seg*t);
+          wake=max(wake,(1.-smoothstep(2.,19.+sand*14.,r))*(1.-float(i-1)/9.));
+        }
+        float wave=sin(d*.38-quake.w*8.+sand*.77)*exp(-d*.024);
+        color+=quake.z*(wave*.34+wake*(grit-.4)*.64);
+        color=mix(color,vec3(1.,.34,.12),quake.z*min(.93,echoes+wake*.48));
       }
       if(build>0.){
         float d=distance(p.xz,footprint.xy);

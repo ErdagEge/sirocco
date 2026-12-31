@@ -1,6 +1,6 @@
 # SIROCCO
 
-Survey Khepri from orbit, descend through the dust and establish settlements on the surface of a fictional desert planet.
+Survey Khepri from orbit, land in six desert regions and manage a fleet of harvesters in the path of sandstorms and underground creatures.
 
 ![SIROCCO orbital dashboard](docs/orbital-view.jpg)
 
@@ -23,6 +23,23 @@ Survey Khepri from orbit, descend through the dust and establish settlements on 
 5. Select a settlement on the map or in the panel to inspect it or confirm its removal. Each region supports up to 12 settlements. **Return to orbit** resumes the orbital view. The dossier lists the scan status and settlement count.
 
 Scan results and named settlements are stored in this browser for each site. Clearing site data removes them. Opening a different copy of the offline file may give you a separate save. Reduced motion skips both the flight and the pulse animation. Devices without WebGL 2 get a pannable topographic map with the same scanning and construction rules.
+
+## Harvest operations
+
+![An Aurelite harvester on the move at Aster Ridge](docs/harvester.jpg)
+
+1. Scan a region, open **Harvest**, choose a deposit and select **Deploy harvester**. The survey relay can receive shipments immediately. To shorten the journey, build a settlement near a reserve and choose it as your supply depot.
+2. Use **Follow** to ride with a crew. A crawler travels out, extracts up to 12 tonnes, returns and unloads. The deposit loses material as the hopper fills. Only unloaded cargo enters the regional stockpile. Open **Stockpile by mineral** to review the totals.
+3. Deploy one crew per deposit, up to five at once. **View network** shows the active routes. Select a route to follow the crew. **Recall** returns a crew with its current load and closes the route after unloading. Recall every crew assigned to a settlement before removing it.
+4. The top bar pauses the simulation or cycles between 1×, 2× and 5× speed. The clock advances only while you are on the surface with the tab visible. Active routes, cargo, remaining reserves and delivered stock resume from browser storage. The orbital dossier shows the last route count and stockpile.
+
+## Storms and seismic contacts
+
+![A sandstorm approaches the Aster Ridge supply network](docs/sandstorm.jpg)
+
+Open **Signals** for wind, the storm countdown and the live seismograph. **Simulate storm** brings the next front in early. At peak winds the crews secure their loads and wait. **Clear storm** ends this weather event and resets the forecast.
+
+A passing dune leviathan leaves a moving ridge and concentric pressure waves. **Track creature** follows the contact and shows depth and distance to the nearest rig, or to the relay when the fleet is idle. During a quiet interval, **Send seismic pulse** draws a creature toward the active field. A crew within 110 m cuts its engines. Once the hazard passes, work resumes automatically.
 
 ## Local development
 
@@ -47,6 +64,6 @@ React, TypeScript, Vite, Three.js and React Three Fiber power the interface. An 
 
 All mission data is invented. Solar direction uses a fixed northern declination of 21 degrees. Temperature and wind follow simple periodic curves. The site illustrations are fixed survey images, independent of the clock. The globe texture and dossier illustrations were generated for this project.
 
-The surface renderer builds a mesh with 7 m spacing at the landing site and coarser cells toward the horizon. Regional profiles mix wind-shaped dunes, escarpments and distant ridges. The same terrain sampler drives relief lighting, building height and the slope test at eight points around each plot. The orbital texture and the local height fields use separate models. Mineral surveys and settlement planning are simulated. Production, population and extraction are outside Phase 2.
+The surface renderer builds a mesh with 7 m spacing at the landing site and coarser cells toward the horizon. Regional profiles mix wind-shaped dunes, escarpments and distant ridges. The same terrain sampler drives relief lighting, building height and the slope test at eight points around each plot. The orbital texture and the local height fields use separate models. Each supply route uses an A* search over a 21 m grid. It favors gentle slopes and accounts for nearby structures. A fixed 30 Hz simulation keeps track of travel, extraction, weather and encounters. Mineral grade determines extraction rate. Depleted deposits remain exhausted in that browser save. The local weather and seismic events follow simulated cycles independent of the orbital clock.
 
 Fonts are Space Grotesk, Cormorant Garamond and IBM Plex Mono via Fontsource. Interface icons are from Lucide. Attribution and license notices for bundled dependencies are in [NOTICES](NOTICES.txt).

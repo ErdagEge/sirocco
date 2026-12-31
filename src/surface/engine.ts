@@ -1,8 +1,34 @@
 import * as T from 'three';
 import { clamp } from '../model';
+import { makeFleet } from './fleet';
+import { makeStorm } from './storm';
+import { contact, position, storm, type Sector } from './operations';
 import { makeTerrain, makeSky } from './landscape';
 import { structures, lighting } from './structures';
 import { extent, deposits, relay, type Location, type Colony, elevation, sample } from './terrain';
+
+export type Target = number | 'contact';
+function locate(s: Sector | undefined, target?: Target) {
+  if (!s || target === undefined) return;
+  if (target === 'contact') {
+    const signal = contact(s);
+    return signal.amplitude ? signal : undefined;
+  }
+  const run = s.fields[target]?.run;
+  return run ? position(run) : undefined;
+}
+function updateTargets(labels: HTMLElement, s: Sector) {
+  for (const pin of labels.querySelectorAll<HTMLElement>('[data-deposit]')) {
+    const run = s.fields[Number(pin.dataset.deposit)].run;
+    pin.hidden = !!run && run.road.length - run.meters < 35;
+  }
+  for (const node of labels.querySelectorAll<HTMLElement>('[data-target]')) {
+    const id = node.dataset.target;
+    const point = locate(s, id === 'contact' ? 'contact' : Number(id));
+    node.dataset.x = String(point?.x ?? 1e5);
+    node.dataset.z = String(point?.z ?? 1e5);
+  }
+}
 
 export type Frame = {
   flight: number;
@@ -19,7 +45,7 @@ const easePitch = (a: number) => clamp((a - 0.2) / 1.2, 0, 1);
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const dispose = (o: T.Object3D) =>
   o.traverse((obj) => {
-    if (obj instanceof T.Mesh) {
+    if (obj instanceof T.Mesh || obj instanceof T.Points) {
       obj.geometry.dispose();
       obj.material.dispose();
     }
@@ -37,6 +63,10 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
   const sky = makeSky();
   scene.add(land, sky, ...lighting());
   const ray = new T.Raycaster();
+  const fleet = makeFleet(site, scene, dispose);
+  const weather = makeStorm(scene);
+  let sector: Sector | undefined;
+  let follow: Target | undefined;
   let layout: T.Group | undefined;
   let bases: Colony[] | undefined;
   let view = { ...home };
@@ -70,14 +100,37 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
         list[i] ? v.set(list[i].x, list[i].z, i === 0 ? 65 : 36) : v.set(0, 0, 0),
       );
     }
+    if (sector) {
+      updateTargets(labels, sector);
+      const marker = locate(sector, follow);
+      if (marker) {
+        view.x = marker.x;
+        view.z = marker.z;
+      } else follow = undefined;
+      const c = contact(sector);
+      u.quake.value.set(c.x, c.z, c.amplitude, sector.time);
+      if (c.amplitude)
+        u.trail.value.forEach((v: T.Vector2, i: number) => {
+          const p = contact(sector!, i * 0.32);
+          v.set(p.x, p.z);
+        });
+      sector.fields.forEach(({ run }, i) => {
+        const p = run && position(run);
+        u.crawlers.value[i].set(p?.x ?? 0, p?.z ?? 0, p ? 1 : 0);
+      });
+      fleet(sector, canvas.height);
+      const event = storm(sector);
+      u.front.value.set(event.front, event.strength);
+      weather(sector);
+    }
     const { x, z, pitch, yaw, distance } = view;
     // A radial descent, followed by a shallow bank into the survey pass.
     const t = 1 - smooth(frame.flight);
-    const d = distance * Math.pow(11, t);
+    const d = distance * Math.pow(11, t) * (distance < 200 && w / h < 0.85 ? 1.49 : 1);
     const angle = pitch + (1.46 - pitch) * t;
     const heading = yaw - 0.54 * t + (w / h < 0.85 ? 0.34 * (1 - easePitch(angle)) : 0);
     const horizontal = d * Math.cos(angle);
-    const base = elevation(site, view);
+    const base = elevation(site, view) - Math.max(0, 1 - distance / 340) * 20;
     camera.position.set(
       x + horizontal * Math.sin(heading),
       base + 22 + d * Math.sin(angle),
@@ -88,7 +141,15 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
       elevation(site, { x: camera.position.x, z: camera.position.z }) + 38,
     );
     camera.lookAt(x, base + 22, z);
-    if (w / h < 0.85) camera.setViewOffset(w, h, 0, h * (0.065 + 0.06 * easePitch(angle)), w, h);
+    if (w / h < 0.85)
+      camera.setViewOffset(
+        w,
+        h,
+        0,
+        h * (0.065 + 0.06 * easePitch(angle) + (distance < 200 ? 0.035 : 0)),
+        w,
+        h,
+      );
     else if (camera.view?.enabled) camera.clearViewOffset();
     camera.rotateZ(-0.11 * Math.sin(t * Math.PI));
     camera.updateMatrixWorld();
@@ -105,13 +166,20 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
   }
   const observer = new ResizeObserver(render);
   observer.observe(canvas);
-  function goto(target: View) {
+  function goto(target: View, tracking?: Target) {
+    follow = undefined;
     cancelAnimationFrame(tween);
     const start = performance.now(),
       source = view;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     function step(now: number) {
       const f = reduced ? 1 : smooth(clamp((now - start) / 620, 0, 1));
+      const point = locate(sector, tracking);
+      if (point) {
+        target.x = point.x;
+        target.z = point.z;
+      }
+      if (f === 1) follow = tracking;
       const v = { ...source };
       for (const k of Object.keys(target) as (keyof View)[]) v[k] += (target[k] - source[k]) * f;
       view = v;
@@ -122,12 +190,38 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
   }
   return {
     flat: false,
+    simulate(data: Sector) {
+      const old = sector;
+      sector = data;
+      // Idle sectors keep the GPU asleep until the next weather or seismic event.
+      if (
+        old &&
+        [old, data].every((s) => s.weather < 0 && s.crossing < 0 && !s.fields.some((f) => f.run))
+      )
+        return;
+      render();
+    },
+    track(id: Target) {
+      const p = locate(sector, id);
+      if (p)
+        goto(
+          {
+            x: p.x,
+            z: p.z,
+            pitch: id === 'contact' ? 0.5 : 0.21,
+            yaw: id === 'contact' ? 0.15 : 0.32,
+            distance: id === 'contact' ? 420 : 122,
+          },
+          id,
+        );
+    },
     update(data: Frame) {
       frame = data;
       render();
     },
     rotate(dx: number, dy: number) {
       cancelAnimationFrame(tween);
+      follow = undefined;
       view = {
         ...view,
         yaw: view.yaw - dx * 0.006,
@@ -137,7 +231,8 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
     },
     zoom(factor: number) {
       cancelAnimationFrame(tween);
-      view = { ...view, distance: clamp(view.distance * factor, 180, 6800) };
+      follow = undefined;
+      view = { ...view, distance: clamp(view.distance * factor, 65, 6800) };
       render();
     },
     focus(p: Location) {
@@ -172,12 +267,12 @@ function updateLabels(
   const w = element.clientWidth,
     h = element.clientHeight;
   const occupied: DOMRect[] = [];
-  const pins = Array.from(element.children) as HTMLElement[];
+  const pins = Array.from(element.querySelectorAll<HTMLElement>(':scope > :not([hidden])'));
   const items = pins.map((pin) => {
     const ore = pin.classList.contains('orePin');
     const base = pin.classList.contains('basePin');
     const relay = pin.classList.contains('relayPin');
-    const height = relay ? 130 : base ? 48 : 8;
+    const height = relay ? 130 : base ? 48 : pin.classList.contains('unitPin') ? 21 : 8;
     const [x, y] = project({ x: Number(pin.dataset.x), z: Number(pin.dataset.z) }, height);
     const rect = new DOMRect(
       x - pin.offsetWidth / 2,
@@ -222,6 +317,7 @@ function mapEngine(canvas: HTMLCanvasElement, site: number, labels: HTMLDivEleme
     scale = 1,
     frame: Frame;
   const factor = () => (scale * Math.min(canvas.clientWidth, canvas.clientHeight)) / 2100;
+  let sector: Sector | undefined, follow: Target | undefined;
   const middle = () => canvas.height * (canvas.width / canvas.height < 0.85 ? 0.38 : 0.5);
   const project = (p: Location) => [
     canvas.width / 2 + (p.x - center.x) * factor(),
@@ -243,6 +339,36 @@ function mapEngine(canvas: HTMLCanvasElement, site: number, labels: HTMLDivEleme
       ctx.arc(x, y, r * factor(), 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (sector) {
+      updateTargets(labels, sector);
+      for (const { ore, run } of sector.fields) {
+        if (!run) continue;
+        ctx.strokeStyle = ore.color;
+        ctx.beginPath();
+        ctx.setLineDash([5, 4]);
+        if (run.road.depot) {
+          const [x, y] = project(run.road.depot);
+          ctx.moveTo(x, y);
+        }
+        run.road.points.forEach((p) => {
+          const [x, y] = project(p);
+          ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const [x, y] = project(position(run));
+        ctx.fillStyle = '#fff3ca';
+        ctx.fillRect(x - 4, y - 4, 9, 9);
+      }
+      const c = contact(sector);
+      if (c.amplitude) ring(c, 32 + ((sector.time * 85) % 145), '#ff7437');
+      const event = storm(sector);
+      if (event.strength > 0) {
+        const [, front] = project({ x: 0, z: event.front });
+        ctx.fillStyle = 'rgba(239,116,41,' + 0.55 * event.strength + ')';
+        ctx.fillRect(0, 0, canvas.width, Math.max(0, front));
+      }
+    }
     if (frame.sweep >= 0) ring({ x: 0, z: 0 }, frame.sweep, 'white');
     if (frame.scanned) deposits(site).forEach((d) => ring(d, d.radius, d.color));
     ring(relay, 65, '#ffe5b5');
@@ -256,12 +382,28 @@ function mapEngine(canvas: HTMLCanvasElement, site: number, labels: HTMLDivEleme
   const observer = new ResizeObserver(draw);
   observer.observe(canvas);
   function reset() {
+    follow = undefined;
     center = { x: 0, z: 0 };
     scale = 1;
     draw();
   }
   return {
     flat: true,
+    simulate(data: Sector) {
+      sector = data;
+      const p = locate(sector, follow);
+      if (p) center = p;
+      draw();
+    },
+    track(id: Target) {
+      follow = id;
+      const p = locate(sector, id);
+      if (p) {
+        center = p;
+        scale = 2;
+        draw();
+      }
+    },
     update(data: Frame) {
       frame = data;
       draw();
@@ -269,10 +411,12 @@ function mapEngine(canvas: HTMLCanvasElement, site: number, labels: HTMLDivEleme
     reset,
     map: reset,
     rotate(dx: number, dy: number) {
+      follow = undefined;
       center = { x: center.x - dx / factor(), z: center.z - dy / factor() };
       draw();
     },
     focus(p: Location) {
+      follow = undefined;
       center = p;
       scale = 1.5;
       draw();
