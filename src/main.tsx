@@ -1,9 +1,10 @@
 import notices from '../NOTICES.txt?raw';
-import { useEffect, useState, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useMemo, useEffect, useState, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Orbit,
   BookOpenText,
+  Building2,
   Map,
   Volume2,
   VolumeX,
@@ -25,7 +26,7 @@ import {
   Pause,
   RotateCcw,
   Check,
-  Waypoints,
+  ArrowDownToLine,
   LocateFixed,
   Gauge,
   Clock3,
@@ -56,6 +57,8 @@ import Globe, { type Layers as LayerOptions } from './Globe';
 import { paintSky } from './sky';
 import { wind } from './wind';
 import './style.css';
+import Surface from './surface/Surface';
+import { readSurvey, deposits } from './surface/terrain';
 
 type Screen = 'Orbital view' | 'Site atlas' | 'Mission log';
 const screens = [
@@ -268,6 +271,7 @@ function Timeline({
 }
 
 function App() {
+  const [onGround, land] = useState(false);
   const [screen, show] = useState<Screen>('Orbital view');
   const [selected, select] = useState(0);
   const [view, setView] = useState<Camera>(home);
@@ -285,6 +289,7 @@ function App() {
   const moving = useRef(0);
   const site = sites[selected],
     info = telemetry(site, time);
+  const report = useMemo(() => (onGround ? null : readSurvey(selected)), [onGround, selected]);
   const orbital = screen === 'Orbital view';
   function open(which: 'help' | 'site') {
     setMode(which);
@@ -341,12 +346,25 @@ function App() {
     setLayers((prev) => ({ ...prev, sites: true }));
     window.scrollTo(0, 0);
   }
+  function descend() {
+    dialog.current?.close();
+    show('Orbital view');
+    expand(false);
+    window.scrollTo(0, 0);
+    fly({ lat: site.lat, lon: site.lon, zoom: 1.12 });
+    land(true);
+  }
+  function ascend() {
+    land(false);
+    fly(focus(site));
+    requestAnimationFrame(() => document.getElementById('descend')?.focus({ preventScroll: true }));
+  }
   function toggleSpin() {
     cancelAnimationFrame(moving.current);
     setSpin(!spin);
   }
   useEffect(() => {
-    if (!play) return;
+    if (!play || onGround) return;
     let last = performance.now();
     const timer = setInterval(
       () => {
@@ -358,7 +376,7 @@ function App() {
       speed === 1 ? 1000 : speed === 60 ? 250 : 50,
     );
     return () => clearInterval(timer);
-  }, [play, speed]);
+  }, [play, speed, onGround]);
   useEffect(() => {
     if (!spin || !orbital) return;
     let frame: number,
@@ -384,221 +402,252 @@ function App() {
     };
   }, []);
   return (
-    <div className={'app ' + (expanded ? 'expanded' : '')}>
-      <Sky />
-      <header>
-        <div className="brand">
-          <img src={mark} alt="" />
-          Sirocco
-        </div>
-        <nav aria-label="Main navigation">
-          {screens.map(([name, Icon]) => (
-            <button
-              key={name}
-              aria-current={screen === name ? 'page' : undefined}
-              onClick={() => {
-                show(name);
-                expand(false);
-                window.scrollTo(0, 0);
-              }}
-            >
-              <Icon />
-              {name}
-            </button>
-          ))}
-        </nav>
-        <div className="tools">
-          <small>
-            <Signal />
-            Link stable
-          </small>
-          <button
-            title="Wind ambience"
-            aria-label="Wind ambience"
-            aria-pressed={sound}
-            onClick={soundToggle}
-          >
-            {sound ? <Volume2 /> : <VolumeX />}
-          </button>
-          <button title="About SIROCCO" aria-label="About SIROCCO" onClick={() => open('help')}>
-            <CircleHelp />
-          </button>
-        </div>
-      </header>
-      {orbital ? (
-        <main className="scene">
-          {!expanded && (
-            <Overview
-              layers={layers}
-              toggle={(key) => setLayers({ ...layers, [key]: !layers[key] })}
-            />
-          )}
-          <Globe
-            {...{ view, move, selected, choose, layers, time, spin, toggleSpin, expanded }}
-            reset={() => fly(home)}
-            expand={() => expand(!expanded)}
-          />
-          {!expanded && (
-            <aside className="sitePanel">
-              <div className="paneltop">
-                <div className="eyebrow">
-                  <LocateFixed />
-                  Survey site
-                </div>
-                <div className="paging">
-                  <button aria-label="Previous site" onClick={() => choose(selected - 1)}>
-                    <ChevronLeft />
-                  </button>
-                  <small>
-                    {pad(selected + 1)}
-                    <span> / 06</span>
-                  </small>
-                  <button aria-label="Next site" onClick={() => choose(selected + 1)}>
-                    <ChevronRight />
-                  </button>
-                </div>
-              </div>
-              <div className="photo">
-                <Portrait id={selected} />
-                <div className="marks" />
-              </div>
-              <h2>{site.name}</h2>
-              <div className="coord">{coords(site)}</div>
-              <Readings id={selected} time={time} />
-              <button className="cta" onClick={() => open('site')}>
-                Open dossier
-                <ArrowUpRight />
-              </button>
-            </aside>
-          )}
-        </main>
-      ) : screen === 'Site atlas' ? (
-        <main className="library">
-          <div className="eyebrow">
-            <Map />
-            Khepri / Surface survey
+    <>
+      <div
+        inert={onGround}
+        className={'app ' + (onGround ? 'approach ' : '') + (expanded ? 'expanded' : '')}
+      >
+        <Sky />
+        <header>
+          <div className="brand">
+            <img src={mark} alt="" />
+            Sirocco
           </div>
-          <h1>Site atlas</h1>
-          <div className="cards">
-            {sites.map((s, i) => (
-              <button className="tile" key={i} onClick={() => inspect(i)}>
-                <Portrait id={i} />
-                <div className="tileInfo">
-                  <small>
-                    Site {pad(i + 1)} · {s.type}
-                  </small>
-                  <h2>{s.name}</h2>
-                  <span className="coord">{coords(s)}</span>
-                  <ArrowUpRight />
-                </div>
+          <nav aria-label="Main navigation">
+            {screens.map(([name, Icon]) => (
+              <button
+                key={name}
+                aria-current={screen === name ? 'page' : undefined}
+                onClick={() => {
+                  show(name);
+                  expand(false);
+                  window.scrollTo(0, 0);
+                }}
+              >
+                <Icon />
+                {name}
               </button>
             ))}
-          </div>
-        </main>
-      ) : (
-        <main className="library journal">
-          <div className="eyebrow">
-            <Radio />
-            Khepri / Orbital survey
-          </div>
-          <h1>Mission log</h1>
-          <div className="loghead">
-            <h2>Survey archive</h2>
-            <small>{visited.length} of 6 dossiers read</small>
-          </div>
-          {[0, 3, 1, 5, 2, 4].map((id, i) => (
-            <button key={id} onClick={() => inspect(id)} className="entry">
-              <small>Sol {183 - i * 2}</small>
-              <i>{visited.includes(id) ? <Check /> : <ScanLine />}</i>
-              <span>
-                <strong>{sites[id].name}</strong>
-                <span>{sites[id].note}</span>
-              </span>
-              <ArrowRight />
+          </nav>
+          <div className="tools">
+            <small>
+              <Signal />
+              Link stable
+            </small>
+            <button
+              title="Wind ambience"
+              aria-label="Wind ambience"
+              aria-pressed={sound}
+              onClick={soundToggle}
+            >
+              {sound ? <Volume2 /> : <VolumeX />}
             </button>
-          ))}
-        </main>
-      )}
-      {orbital && <Timeline {...{ time, seek, play, setPlay, speed, setSpeed }} />}
-      <dialog
-        ref={dialog}
-        aria-label={mode === 'site' ? site.name + ' dossier' : 'About SIROCCO'}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) dialog.current?.close();
-        }}
-      >
-        <article>
-          <button className="close" aria-label="Close" onClick={() => dialog.current?.close()}>
-            <X />
-          </button>
-          {mode === 'site' ? (
-            <>
-              <Portrait id={selected} />
-              <div className="body">
-                <div className="eyebrow">
-                  <Mountain />
-                  Site {pad(selected + 1)} · {site.type}
+            <button title="About SIROCCO" aria-label="About SIROCCO" onClick={() => open('help')}>
+              <CircleHelp />
+            </button>
+          </div>
+        </header>
+        {orbital ? (
+          <main className="scene">
+            {!expanded && (
+              <Overview
+                layers={layers}
+                toggle={(key) => setLayers({ ...layers, [key]: !layers[key] })}
+              />
+            )}
+            <Globe
+              {...{ view, move, selected, choose, layers, time, spin, toggleSpin, expanded }}
+              reset={() => fly(home)}
+              expand={() => expand(!expanded)}
+            />
+            {!expanded && (
+              <aside className="sitePanel">
+                <div className="paneltop">
+                  <div className="eyebrow">
+                    <LocateFixed />
+                    Survey site
+                  </div>
+                  <div className="paging">
+                    <button aria-label="Previous site" onClick={() => choose(selected - 1)}>
+                      <ChevronLeft />
+                    </button>
+                    <small>
+                      {pad(selected + 1)}
+                      <span> / 06</span>
+                    </small>
+                    <button aria-label="Next site" onClick={() => choose(selected + 1)}>
+                      <ChevronRight />
+                    </button>
+                  </div>
+                </div>
+                <div className="photo">
+                  <Portrait id={selected} />
+                  <div className="marks" />
                 </div>
                 <h2>{site.name}</h2>
                 <div className="coord">{coords(site)}</div>
-                <p>{site.text}</p>
-                <dl>
-                  <Data
-                    icon={info.daylit ? <SunDim /> : <Moon />}
-                    title="Local time"
-                    value={clock(info.local) + ' · ' + (info.daylit ? 'Day' : 'Night')}
-                  />
-                  <Data icon={<Activity />} title="Elevation" value={site.altitude + ' m'} />
-                  <Data icon={<Wind />} title="Wind speed" value={info.wind + ' km/h'} />
-                  <Data
-                    icon={<Thermometer />}
-                    title="Temperature"
-                    value={info.temperature + ' °C'}
-                  />
-                </dl>
-                <button className="cta" onClick={locate}>
-                  Locate on globe
-                  <LocateFixed />
+                <Readings id={selected} time={time} />
+                <button className="cta" id="descend" onClick={descend}>
+                  Descend to surface <ArrowDownToLine />
                 </button>
-              </div>
-            </>
-          ) : (
-            <div className="body help">
-              <div className="eyebrow">
-                <Orbit />
-                Field manual
-              </div>
-              <h2>SIROCCO</h2>
-              <p>
-                Explore Khepri, a fictional desert planet in the Nemer system. All readings and
-                reports are simulated. The landscape illustrations and globe texture are
-                AI-generated.
-              </p>
-              <h3>Orbital controls</h3>
-              <p>
-                Drag the planet or focus it and use the arrow keys. Scroll, pinch or press + and −
-                to zoom. Home resets the camera. Escape leaves focus view.
-              </p>
-              <h3>Solar clock</h3>
-              <p>
-                Drag the timeline to change the time at the prime meridian. One sol lasts 24 hours.
-                Local time, daylight and estimated readings follow each site’s longitude. The speed
-                selector advances time up to one hour per second.
-              </p>
-              <h3>Survey sites</h3>
-              <p>
-                Select a beacon, use the arrows in the survey panel or browse the atlas. The mission
-                log tracks dossiers opened in this session.
-              </p>
-              <details className="notices">
-                <summary>Third-party notices</summary>
-                <pre>{notices}</pre>
-              </details>
+                <button className="dossierLink" onClick={() => open('site')}>
+                  Open dossier
+                  <ArrowUpRight />
+                </button>
+              </aside>
+            )}
+          </main>
+        ) : screen === 'Site atlas' ? (
+          <main className="library">
+            <div className="eyebrow">
+              <Map />
+              Khepri / Surface survey
             </div>
-          )}
-        </article>
-      </dialog>
-    </div>
+            <h1>Site atlas</h1>
+            <div className="cards">
+              {sites.map((s, i) => (
+                <button className="tile" key={i} onClick={() => inspect(i)}>
+                  <Portrait id={i} />
+                  <div className="tileInfo">
+                    <small>
+                      Site {pad(i + 1)} · {s.type}
+                    </small>
+                    <h2>{s.name}</h2>
+                    <span className="coord">{coords(s)}</span>
+                    <ArrowUpRight />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </main>
+        ) : (
+          <main className="library journal">
+            <div className="eyebrow">
+              <Radio />
+              Khepri / Orbital survey
+            </div>
+            <h1>Mission log</h1>
+            <div className="loghead">
+              <h2>Survey archive</h2>
+              <small>{visited.length} of 6 dossiers read</small>
+            </div>
+            {[0, 3, 1, 5, 2, 4].map((id, i) => (
+              <button key={id} onClick={() => inspect(id)} className="entry">
+                <small>Sol {183 - i * 2}</small>
+                <i>{visited.includes(id) ? <Check /> : <ScanLine />}</i>
+                <span>
+                  <strong>{sites[id].name}</strong>
+                  <span>{sites[id].note}</span>
+                </span>
+                <ArrowRight />
+              </button>
+            ))}
+          </main>
+        )}
+        {orbital && <Timeline {...{ time, seek, play, setPlay, speed, setSpeed }} />}
+        <dialog
+          ref={dialog}
+          aria-label={mode === 'site' ? site.name + ' dossier' : 'About SIROCCO'}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) dialog.current?.close();
+          }}
+        >
+          <article>
+            <button className="close" aria-label="Close" onClick={() => dialog.current?.close()}>
+              <X />
+            </button>
+            {mode === 'site' ? (
+              <>
+                <Portrait id={selected} />
+                <div className="body">
+                  <div className="eyebrow">
+                    <Mountain />
+                    Site {pad(selected + 1)} · {site.type}
+                  </div>
+                  <h2>{site.name}</h2>
+                  <div className="coord">{coords(site)}</div>
+                  <p>{site.text}</p>
+                  <dl>
+                    <Data
+                      icon={info.daylit ? <SunDim /> : <Moon />}
+                      title="Local time"
+                      value={clock(info.local) + ' · ' + (info.daylit ? 'Day' : 'Night')}
+                    />
+                    <Data icon={<Activity />} title="Elevation" value={site.altitude + ' m'} />
+                    <Data icon={<Wind />} title="Wind speed" value={info.wind + ' km/h'} />
+                    <Data
+                      icon={<Thermometer />}
+                      title="Temperature"
+                      value={info.temperature + ' °C'}
+                    />
+                    <Data
+                      icon={<ScanLine />}
+                      title="Minerals"
+                      value={
+                        report?.scanned ? deposits(selected).length + ' deposits' : 'Unscanned'
+                      }
+                    />
+                    <Data
+                      icon={<Building2 />}
+                      title="Settlements"
+                      value={String(report?.colonies.length ?? 0)}
+                    />
+                  </dl>
+                  <button className="cta" onClick={descend}>
+                    Descend to surface <ArrowDownToLine />
+                  </button>
+                  <button className="dossierLink" onClick={locate}>
+                    Locate on globe
+                    <LocateFixed />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="body help">
+                <div className="eyebrow">
+                  <Orbit />
+                  Field manual
+                </div>
+                <h2>SIROCCO</h2>
+                <p>
+                  Explore Khepri, a fictional desert planet in the Nemer system. All readings and
+                  reports are simulated. The landscape illustrations and globe texture are
+                  AI-generated.
+                </p>
+                <h3>Orbital controls</h3>
+                <p>
+                  Drag the planet or focus it and use the arrow keys. Scroll, pinch or press + and −
+                  to zoom. Home resets the camera. Escape leaves focus view.
+                </p>
+                <h3>Solar clock</h3>
+                <p>
+                  Drag the timeline to change the time at the prime meridian. One sol lasts 24
+                  hours. Local time, daylight and estimated readings follow each site’s longitude.
+                  The speed selector advances time up to one hour per second.
+                </p>
+                <h3>Surface operations</h3>
+                <p>
+                  Descend for a procedural daylight reconstruction. The orbital clock pauses during
+                  field work. Drag to orbit the terrain, switch to overhead or zoom. Scan minerals
+                  to unlock construction. Scan results and settlements are stored in this browser
+                  for each site.
+                </p>
+                <h3>Survey sites</h3>
+                <p>
+                  Select a beacon, use the arrows in the survey panel or browse the atlas. The
+                  mission log tracks dossiers opened in this session.
+                </p>
+                <details className="notices">
+                  <summary>Third-party notices</summary>
+                  <pre>{notices}</pre>
+                </details>
+              </div>
+            )}
+          </article>
+        </dialog>
+      </div>
+      {onGround && <Surface id={selected} sound={sound} toggle={soundToggle} exit={ascend} />}
+    </>
   );
 }
 createRoot(document.getElementById('root')!).render(<App />);
