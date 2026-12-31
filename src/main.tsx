@@ -609,6 +609,16 @@ function App() {
                           title="Stockpile"
                           value={tons(logistics.fields.reduce((sum, f) => sum + f.delivered, 0))}
                         />
+                        <Data
+                          icon={<Activity />}
+                          title="Rigs rescued"
+                          value={String(logistics.recovered)}
+                        />
+                        <Data
+                          icon={<Gauge />}
+                          title="Rigs lost"
+                          value={String(logistics.destroyed)}
+                        />
                       </>
                     )}
                   </dl>
@@ -662,6 +672,17 @@ function App() {
                   winds and within 110 m of a burrowing creature. Pause the surface clock or cycle
                   between 1×, 2× and 5×. Operations pause while you are in orbit or the tab is
                   hidden.
+                </p>
+                <h3>Emergency rescue</h3>
+                <p>
+                  Use Rescue drill to practice without changing your fleet. A sandworm can attack a
+                  loaded harvester during a close seismic pass. Lure sandworm in Harvest triggers a
+                  live encounter.
+                </p>
+                <p>
+                  Dispatch Kestrel within 11 seconds. Auto-dispatch launches after 8 seconds unless
+                  disabled. A rescue ends the route and banks the cargo. A missed launch costs the
+                  rig and its load. The other crews wait until you close the report.
                 </p>
                 <h3>Survey sites</h3>
                 <p>

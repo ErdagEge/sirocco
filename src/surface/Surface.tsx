@@ -20,6 +20,7 @@ import {
   Check,
   Volume2,
   VolumeX,
+  Plane,
   Truck,
   Activity,
 } from 'lucide-react';
@@ -39,6 +40,8 @@ import {
 } from './terrain';
 import { createEngine } from './engine';
 import './surface.css';
+import RescueHUD from './RescueHUD';
+import { breach } from './rescue';
 import { useSector } from './useSector';
 import { contact, deploy, recall, attract, replan, left } from './operations';
 import { Harvest, Signals, Instruments } from './Console';
@@ -140,6 +143,23 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
   }, [flight, sweep, scanned, ore, colonies, candidate, invalid, base, top]);
   const controls = useSector(id, survey, landed, engine);
   const { sector, act, pause } = controls;
+  const rescue = !!(sector.incident || sector.report);
+  const [wide, setWide] = useState(false);
+  const previousRescue = useRef(false);
+  useEffect(() => {
+    if (rescue) {
+      setWide(false);
+      map(false);
+      collapse(false);
+      previousRescue.current = true;
+    } else if (previousRescue.current) {
+      previousRescue.current = false;
+      if (candidate) {
+        engine.current?.map();
+        map(true);
+      } else engine.current?.reset();
+    }
+  }, [rescue, candidate]);
   const underway = base >= 0 && sector.fields.some((f) => f.run?.home === colonies[base]?.name);
   function switchPanel(next: typeof panel) {
     if (next === 'Harvest' && ore >= 0) setField(ore);
@@ -268,6 +288,11 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
     else recenter();
   }
   function back() {
+    if (rescue) {
+      if (controls.drill || sector.report) controls.closeRescue();
+      else leave();
+      return;
+    }
     if (!landed) skip();
     else if (candidate) cancelPlacement();
     else if (base >= 0 || ore >= 0) {
@@ -320,7 +345,7 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                 ? 'Topographic map. Drag to pan, scroll to zoom.'
                 : 'Surface terrain. Drag to rotate, scroll to zoom. Arrow keys change the view.'
           }
-          tabIndex={landed ? 0 : -1}
+          tabIndex={landed && !rescue ? 0 : -1}
           className={candidate ? 'building' : ''}
           ref={canvas}
           onKeyDown={(e) => {
@@ -364,7 +389,12 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
             } else setTip('Select a point on the terrain.');
           }}
         />
-        <div className="surfacePins" ref={labels} style={{ opacity: landed ? 1 : 0 }}>
+        <div
+          className="surfacePins"
+          inert={rescue}
+          ref={labels}
+          style={{ opacity: landed && !rescue ? 1 : 0 }}
+        >
           <span data-x={relay.x} data-z={relay.z} className="relayPin">
             <RadioTower />
             Survey relay
@@ -457,6 +487,17 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
             </button>
           </div>
         </>
+      ) : rescue ? (
+        <RescueHUD
+          controls={controls}
+          wide={wide}
+          toggle={() => {
+            engine.current?.rescueAngle(!wide);
+            setWide(!wide);
+          }}
+          close={controls.closeRescue}
+          leave={leave}
+        />
       ) : (
         <>
           <div className="flightbar">
@@ -596,6 +637,7 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                       recenter();
                     }}
                     clear={() => act((s) => ({ ...s, weather: -82 }))}
+                    drill={controls.exercise}
                     track={watchSignal}
                     lure={() => {
                       act((s) => ({ ...attract(s), crossing: 2 }));
@@ -612,6 +654,10 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                     setHome={setDepot}
                     choose={watch}
                     launch={launch}
+                    lure={() => {
+                      act((s) => breach(s, field));
+                      pause(false);
+                    }}
                     stop={() => act((s) => recall(s, field))}
                     track={() => watch(field)}
                     overview={network}
@@ -734,6 +780,12 @@ export default function Surface({ id, exit, sound, toggle }: Props) {
                           <Building2 />
                         </button>
                       </>
+                    )}
+                    {sweep < 0 && (
+                      <button className="rescueDrill" onClick={controls.exercise}>
+                        <Plane />
+                        Rescue drill
+                      </button>
                     )}
                     <div className="minor colonies">
                       <small>Settlements</small>

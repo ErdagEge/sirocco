@@ -1,0 +1,257 @@
+.rescue {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  color: #fff0d5;
+  --beacon: #ffac72;
+  background: linear-gradient(0deg, #17090387, transparent 27%, transparent 86%, #16090036);
+}
+.rescue.responding {
+  --beacon: #a8e6d3;
+}
+.rescue .angles,
+.rescue .distress,
+.rescueTitle small,
+.incidentCard small,
+.responseData,
+.automatic,
+.rescueDrill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rescue .distress,
+.incidentCard small,
+.rescueTitle small {
+  font: 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+.rescue .distress {
+  padding: 10px 16px;
+  border: 1px solid #fdcc9b55;
+  background: #200e06ce;
+  border-radius: 3px;
+  color: var(--beacon);
+}
+.rescueTitle {
+  position: absolute;
+  left: var(--pad);
+  bottom: 45px;
+  max-width: calc(100% - 435px);
+}
+.rescueTitle h1 {
+  font: 500 clamp(42px, 4.6vw, 86px)/1.02 var(--serif);
+  text-transform: uppercase;
+  margin: 12px 0;
+  text-shadow: 0 2px 19px #130b06;
+}
+.rescueTitle small {
+  color: #ffdda6;
+}
+.rescueTitle i {
+  width: 8px;
+  height: 8px;
+  background: var(--beacon);
+  box-shadow: 0 0 12px var(--beacon);
+  border-radius: 50%;
+}
+.rescueTitle .track {
+  max-width: 320px;
+  background: #efc89147;
+  height: 2px;
+  margin: 19px 0 12px;
+}
+.track span {
+  display: block;
+  background: var(--beacon);
+  height: 100%;
+}
+.incidentCard {
+  width: 308px;
+  padding: 20px 21px;
+  position: absolute;
+  right: var(--pad);
+  bottom: 36px;
+  background: linear-gradient(145deg, #2b1b12ee, #130e0df5);
+  border: 1px solid #ffca835e;
+  border-top: 2px solid var(--beacon);
+  box-shadow: 0 15px 55px #2c0a0444;
+  border-radius: 4px;
+  backdrop-filter: blur(12px);
+}
+.incidentCard small {
+  color: var(--beacon);
+  padding-bottom: 13px;
+}
+.incidentCard p {
+  font-size: 14px;
+  line-height: 1.45;
+  color: #eddac3;
+  margin: 12px 0;
+}
+.incidentCard .cta {
+  margin-top: 12px;
+}
+.incidentCard .cta:focus:not(:focus-visible) {
+  outline: none;
+}
+.automatic {
+  font: 12px var(--mono);
+  letter-spacing: 0.02em;
+  margin-top: 15px;
+  cursor: pointer;
+  color: #f4c690;
+}
+.automatic input {
+  accent-color: #fac485;
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.responseData {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.responseData strong {
+  font: 17px var(--mono);
+  color: var(--beacon);
+}
+.rescue.end {
+  background: #180d0670;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(5px);
+}
+.end .incidentCard {
+  position: static;
+  width: min(390px, 93vw);
+  max-height: 94dvh;
+  overflow: auto;
+}
+.end h2 {
+  font-size: 42px;
+}
+.retry {
+  margin: 16px auto 0;
+  font-size: 14px;
+  color: var(--gold);
+}
+.rescueDrill {
+  width: 100%;
+  padding: 12px 0;
+  margin-top: 12px;
+  color: #ffc185;
+  border: 1px solid #ecaa6859;
+  font-size: 14px;
+  border-radius: 4px;
+  background: #6c361330;
+}
+.rescueDrill:hover {
+  background: #683d2566;
+}
+.rescueDrill svg {
+  width: 17px;
+}
+@media (max-width: 900px) {
+  .rescue .distress {
+    top: 55px;
+    font-size: 10px;
+    padding: 6px 10px;
+  }
+  .rescueTitle {
+    max-width: calc(100% - 350px);
+  }
+  .rescueTitle h1 {
+    font-size: 36px;
+  }
+  .rescueTitle small {
+    letter-spacing: 0.05em;
+  }
+}
+@media (max-width: 720px) and (min-height: 571px) {
+  .rescue .flightbar button {
+    font-size: 12px;
+    gap: 6px;
+    padding: 9px;
+  }
+  .rescue .angles {
+    gap: 6px;
+  }
+  .rescue .distress {
+    display: none;
+  }
+  .rescueTitle {
+    bottom: auto;
+    top: 74px;
+    max-width: 92vw;
+  }
+  .rescueTitle h1 {
+    font-size: clamp(26px, 7.6vw, 48px);
+    margin: 7px 0;
+  }
+  .rescueTitle .track {
+    margin: 5px 0;
+    width: 60vw;
+  }
+  .rescueTitle small:last-child {
+    display: none;
+  }
+  .rescueTitle small {
+    font-size: 10px;
+  }
+  .incidentCard {
+    bottom: 14px;
+    width: calc(100vw - 32px);
+    max-height: 34dvh;
+    overflow: auto;
+    padding: 12px 15px;
+  }
+  .incidentCard p {
+    font-size: 13px;
+    margin: 7px 0;
+  }
+  .incidentCard small {
+    padding-bottom: 6px;
+  }
+  .responseData {
+    padding-top: 6px;
+  }
+  .incidentCard .cta {
+    height: 40px;
+    margin-top: 6px;
+  }
+  .automatic {
+    margin-top: 10px;
+  }
+}
+@media (max-height: 570px) {
+  .rescue .distress,
+  .rescueTitle small:last-child,
+  .rescueTitle .track {
+    display: none;
+  }
+  .incidentCard {
+    width: 235px;
+    max-height: 72dvh;
+    bottom: 10px;
+    overflow: auto;
+    padding: 12px;
+  }
+  .rescueTitle {
+    bottom: 19px;
+    max-width: calc(100% - 290px);
+  }
+  .rescueTitle h1 {
+    font-size: 26px;
+  }
+  .rescueTitle small {
+    font-size: 9px;
+  }
+  .incidentCard p {
+    font-size: 12px;
+  }
+}

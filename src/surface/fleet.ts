@@ -1,3 +1,5 @@
+import { heading } from './rescue';
+import type { Plan } from './rescue';
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { elevation, distance } from './terrain';
@@ -222,19 +224,10 @@ function vehicle(site: number, run: Run, color: string) {
   return {
     group,
     road: run.road,
-    update(r: Run, time: number, held: boolean, height: number) {
-      const p = position(r),
-        d = r.meters;
+    update(r: Run, time: number, held: boolean, height: number, plan?: Plan) {
+      const p = position(r);
       const flip = r.leg === 'Inbound' || r.leg === 'Unloading' ? -1 : 1;
-      const a = along(r.road, d - 13),
-        b = along(r.road, d + 13);
-      const turn =
-        r.leg === 'Unloading'
-          ? 1 + Math.min(1, r.unload / 2)
-          : r.leg === 'Inbound'
-            ? Math.min(1, (r.road.length - r.meters) / Math.min(32, r.road.length))
-            : 0;
-      const yaw = Math.atan2(b.x - a.x, b.z - a.z) + turn * Math.PI;
+      const yaw = heading(r);
       cargo.visible = r.cargo > 0;
       cargo.position.set(0, 10.78 + (2.07 * r.cargo) / capacityKg, -4);
       const dx = Math.sin(yaw),
@@ -249,6 +242,13 @@ function vehicle(site: number, run: Run, color: string) {
         Math.atan((ground(9, 0) - ground(-9, 0)) / 18),
         'YXZ',
       );
+      group.visible = !plan?.destroyed;
+      line.visible = !plan;
+      if (plan?.raised || (plan?.success && plan.t >= 26)) {
+        const { rig } = plan;
+        body.position.set(rig.x, rig.y + 0.2, rig.z);
+        body.rotation.set(0, plan.rigYaw, 0);
+      }
       if (!held) drum.rotation.x = time * (r.leg === 'Extracting' ? 6 : 1.6);
       line.material.uniforms.phase.value = held ? 0 : time * 17 * flip;
       dust.visible = !held && r.leg !== 'Unloading';
@@ -273,7 +273,7 @@ function vehicle(site: number, run: Run, color: string) {
 }
 export function makeFleet(site: number, scene: T.Scene, dispose: (obj: T.Object3D) => void) {
   const units = new Map<number, ReturnType<typeof vehicle>>();
-  return (s: Sector, height: number) => {
+  return (s: Sector, height: number, plan?: Plan) => {
     s.fields.forEach(({ ore, run }, i) => {
       let unit = units.get(i);
       if (unit && unit.road !== run?.road) {
@@ -288,7 +288,13 @@ export function makeFleet(site: number, scene: T.Scene, dispose: (obj: T.Object3
         units.set(i, unit);
         scene.add(unit.group);
       }
-      unit.update(run, s.time, !!holdReason(s, run), height);
+      unit.update(
+        run,
+        s.time,
+        !!s.incident || !!holdReason(s, run),
+        height,
+        i === s.incident?.index ? plan : undefined,
+      );
     });
   };
 }

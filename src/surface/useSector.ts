@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { advance, keyFor, readSector, serialize, type Sector } from './operations';
+import { rescueDrill, advance, keyFor, readSector, serialize, type Sector } from './operations';
 import type { Survey } from './terrain';
 import type { createEngine } from './engine';
 
@@ -11,10 +11,12 @@ export function useSector(
 ) {
   const [sector, show] = useState(() => readSector(site, survey));
   const current = useRef(sector);
+  const standby = useRef<{ state: Sector; paused: boolean } | null>(null);
   const [speed, setSpeed] = useState(1);
   const [paused, pause] = useState(false);
   const [failed, setFailed] = useState(false);
   function persist() {
+    if (standby.current) return;
     try {
       localStorage.setItem(keyFor(site), serialize(current.current));
       setFailed(false);
@@ -27,6 +29,23 @@ export function useSector(
     engine.current?.simulate(current.current);
     show(current.current);
     persist();
+  }
+  function exercise() {
+    if (!standby.current) {
+      if (current.current.incident) return;
+      persist();
+      standby.current = { state: current.current, paused };
+    }
+    act(() => rescueDrill(site));
+    pause(false);
+  }
+  function closeRescue() {
+    const saved = standby.current;
+    if (saved) {
+      standby.current = null;
+      act(() => saved.state);
+      pause(saved.paused);
+    } else if (current.current.report) act(({ report, ...s }) => s);
   }
   useEffect(() => {
     if (!active) return;
@@ -44,14 +63,25 @@ export function useSector(
         return;
       }
       if (now - last < (reduced ? 200 : 30)) return;
-      carry += Math.min(0.5, (now - last) / 1000) * speed;
+      if (current.current.report) {
+        last = now;
+        return;
+      }
+      // Give the operator the full launch window, including at 5× fleet speed.
+      const before = !!current.current.incident;
+      carry += Math.min(0.5, (now - last) / 1000) * (before ? 1 : speed);
       last = now;
       while (carry >= step) {
         current.current = advance(current.current, step);
         carry -= step;
+        if (before !== !!current.current.incident) {
+          carry = 0;
+          persist();
+          break;
+        }
       }
       engine.current?.simulate(current.current);
-      if (now - status >= 150) {
+      if (before !== !!current.current.incident || now - status >= (before ? 70 : 150)) {
         show(current.current);
         status = now;
       }
@@ -76,5 +106,17 @@ export function useSector(
       persist();
     };
   }, [active, site, speed, paused]);
-  return { sector, act, speed, setSpeed, paused, pause, failed, persist };
+  return {
+    sector,
+    act,
+    drill: !!standby.current,
+    exercise,
+    closeRescue,
+    speed,
+    setSpeed,
+    paused,
+    pause,
+    failed,
+    persist,
+  };
 }
