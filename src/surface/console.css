@@ -1,0 +1,335 @@
+.flightbar .signalStrip,
+.simControl,
+.signalStrip span,
+.modes,
+.run > div,
+.metrics,
+.reserve,
+.routeRow {
+  display: flex;
+  align-items: center;
+}
+.flightbar .signalStrip {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 16px;
+  height: 45px;
+  font: 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  white-space: nowrap;
+  gap: 15px;
+  background: #170e09c9;
+}
+.signalStrip span {
+  gap: 10px;
+}
+.signalStrip span + span {
+  padding-left: 15px;
+  border-left: 1px solid #ffffff38;
+}
+.flightbar .signalStrip .wave {
+  width: 90px;
+  height: 28px;
+  color: inherit;
+}
+.signalStrip svg,
+.modes svg,
+.routeRow svg,
+.simControl svg {
+  width: 16px;
+  height: 16px;
+}
+.simControl {
+  margin-left: auto;
+  gap: 5px;
+  margin-right: 8px;
+}
+.simControl button {
+  font: 14px var(--mono);
+  height: 44px;
+  width: 44px;
+}
+.simControl button:last-child {
+  color: #f3c388;
+}
+.high {
+  color: #ff9d69 !important;
+}
+.surveyDeck {
+  width: 335px;
+}
+.modes {
+  gap: 4px;
+  margin: 0 -4px 15px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.modes button {
+  flex: 1;
+  gap: 6px;
+  padding: 12px 0;
+  color: #d3c4b4;
+  font-size: 13px;
+  border-bottom: 2px solid transparent;
+}
+.modes button[aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.metrics {
+  justify-content: space-between;
+  margin: 8px 0 16px;
+}
+.metrics div {
+  flex: 1;
+}
+.metrics div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 18px;
+}
+.metrics small,
+.metrics strong {
+  display: block;
+}
+.metrics small,
+.signals .minor small,
+.industry .minor small {
+  color: #d1b799;
+  font-size: 10px;
+}
+.metrics strong {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.industry select,
+.outline,
+.runControls button {
+  background: #1a120d;
+  border: 1px solid #826240;
+  color: #ffe4ba;
+  padding: 10px;
+  border-radius: 3px;
+  font-size: 14px;
+}
+.industry select {
+  display: block;
+  width: 100%;
+  margin: 5px 0 9px;
+}
+.industry .reserve {
+  font: 11px var(--mono);
+  color: #e1cebb;
+  justify-content: space-between;
+}
+.industry .progress {
+  margin: 8px 0 16px;
+  height: 3px;
+}
+.run {
+  border-top: 1px solid var(--line);
+  padding: 12px 0 15px;
+}
+.run > div {
+  justify-content: space-between;
+}
+.run > div:first-child {
+  margin-bottom: 5px;
+}
+.run b,
+.routeRow b {
+  font: 11px var(--mono);
+  color: #a9e7ce;
+}
+.runControls {
+  gap: 8px;
+}
+.runControls button,
+.outline {
+  flex: 1;
+  font-size: 13px;
+  padding: 9px;
+}
+.outline {
+  width: 100%;
+  margin: 6px 0 18px;
+}
+.routeRow {
+  width: 100%;
+  padding: 9px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  text-align: left;
+}
+.routeRow:hover,
+.routeRow[aria-pressed='true'] {
+  background: #ffad6014;
+}
+.routeRow span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.routeRow small {
+  display: block;
+  font-size: 9px;
+  color: #d7c5b0;
+  letter-spacing: 0.08em;
+}
+.signals h2 {
+  font-size: 30px;
+  margin: 6px 0;
+}
+.signals .wave {
+  width: 100%;
+  height: 44px;
+  display: block;
+  color: #ff9d69;
+  background: #c55b171a;
+  margin: 10px 0;
+}
+.signals p,
+.industry p {
+  font-size: 13px;
+  margin: 9px 0;
+  line-height: 1.48;
+}
+.unitPin,
+.quakePin {
+  padding: 5px 9px;
+  border: 1px solid #ffe1a7;
+  background: #25140bf0;
+  color: #ffe1a7;
+  border-radius: 3px;
+  margin-top: -22px;
+}
+.quakePin {
+  color: #ffac7d;
+  border-color: currentColor;
+}
+.unitPin:after,
+.quakePin:after {
+  content: '';
+  width: 1px;
+  height: 20px;
+  position: absolute;
+  bottom: -21px;
+  left: 50%;
+  background: currentColor;
+}
+@media (max-width: 960px) {
+  .flightbar .signalStrip {
+    gap: 10px;
+    letter-spacing: 0;
+    font-size: 10px;
+  }
+  .flightbar .signalStrip .wave {
+    width: 53px;
+  }
+}
+@media (max-width: 820px) {
+  .flightbar .signalStrip {
+    top: 49px;
+    height: 34px;
+    justify-content: space-between;
+    width: 100%;
+    max-width: 425px;
+  }
+  .landTitle {
+    top: 108px;
+  }
+  .landControls {
+    top: 105px;
+  }
+  .surveyDeck {
+    width: min(375px, calc(100vw - 32px));
+    max-height: 43dvh;
+  }
+  .metrics strong {
+    font-size: 18px;
+  }
+  .modes {
+    margin-bottom: 10px;
+    position: sticky;
+    top: 42px;
+    background: #1b130efc;
+    z-index: 1;
+  }
+  .modes button {
+    padding: 9px 0;
+  }
+  .metrics {
+    margin: 5px 0 10px;
+  }
+  .signalStrip span {
+    gap: 5px;
+  }
+  .signalStrip span + span {
+    padding-left: 8px;
+  }
+}
+@media (max-width: 385px) {
+  .flightbar .signalStrip {
+    padding: 0 9px;
+  }
+  .signalStrip .wave {
+    display: none;
+  }
+  .flightbar > button:first-child {
+    font-size: 12px;
+    padding: 10px 8px;
+  }
+  .simControl button {
+    width: 35px;
+    height: 39px;
+  }
+  .modes button {
+    font-size: 12px;
+  }
+}
+@media (max-height: 570px) {
+  .flightbar .signalStrip {
+    left: 0;
+    transform: none;
+    top: 50px;
+    width: 260px;
+  }
+  .signalStrip .wave {
+    display: none;
+  }
+  .surveyDeck {
+    width: min(320px, 50vw);
+    bottom: 12px;
+  }
+  .landControls {
+    top: auto;
+  }
+}
+.industry .outline,
+.deckBody .outline {
+  margin: 10px 0 0;
+}
+.signals .minor {
+  margin-top: 16px;
+}
+.signals .minor:first-child {
+  margin-top: 0;
+  border: 0;
+  padding-top: 0;
+}
+.surfacePins [hidden] {
+  display: none;
+}
+.inventory {
+  font-size: 13px;
+  color: var(--gold);
+  margin: -4px 0 15px;
+}
+.inventory summary {
+  cursor: pointer;
+}
+.inventory .reserve {
+  padding-top: 8px;
+}
