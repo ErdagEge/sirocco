@@ -8,6 +8,14 @@ import {
   type Location,
   type Survey,
 } from './terrain.ts';
+import {
+  advanceRescue,
+  breach,
+  intercept,
+  loadMission,
+  type Mission,
+  type Report,
+} from './rescue.ts';
 import { along, planRoad, type Road } from './routes.ts';
 
 export const capacityKg = 12000;
@@ -24,7 +32,7 @@ export type Run = {
   recall: boolean;
   unload: number;
 };
-export type Field = { ore: Deposit; delivered: number; run?: Run };
+export type Field = { ore: Deposit; delivered: number; lost: number; run?: Run };
 export type Sector = {
   site: number;
   time: number;
@@ -32,9 +40,13 @@ export type Sector = {
   crossing: number;
   target: Location;
   fields: Field[];
+  incident?: Mission;
+  report?: Report;
+  recovered: number;
+  destroyed: number;
 };
 export const left = (field: Field) =>
-  reserve(field.ore) - field.delivered - (field.run?.cargo ?? 0);
+  reserve(field.ore) - field.delivered - field.lost - (field.run?.cargo ?? 0);
 export const position = (run: Run) => along(run.road, run.meters);
 export const keyFor = (site: number) => 'sirocco.harvest.v1.' + sites[site].name;
 export function newSector(site: number): Sector {
@@ -44,7 +56,9 @@ export function newSector(site: number): Sector {
     weather: -72,
     crossing: -9,
     target: { x: 0, z: 0 },
-    fields: deposits(site).map((ore) => ({ ore, delivered: 0 })),
+    fields: deposits(site).map((ore) => ({ ore, delivered: 0, lost: 0 })),
+    recovered: 0,
+    destroyed: 0,
   };
 }
 
@@ -57,7 +71,7 @@ function setRun(s: Sector, i: number, run: Run): Sector {
 }
 export function deploy(s: Sector, i: number, home: string | null, survey: Survey) {
   const f = s.fields[i];
-  if (!survey.scanned || !f || f.run || left(f) <= 0) return s;
+  if (s.incident || !survey.scanned || !f || f.run || left(f) <= 0) return s;
   const road = route(s.site, home, f.ore, survey.colonies);
   if (!road) return s;
   return setRun(s, i, {
@@ -72,7 +86,7 @@ export function deploy(s: Sector, i: number, home: string | null, survey: Survey
 }
 export function recall(s: Sector, i: number) {
   const run = s.fields[i]?.run;
-  if (!run) return s;
+  if (s.incident || !run) return s;
   return setRun(s, i, {
     ...run,
     recall: true,
@@ -125,9 +139,15 @@ export function advance(s: Sector, dt: number): Sector {
   let weather = s.weather + dt,
     crossing = s.crossing + dt;
   if (weather >= 32) weather -= 114;
+  // Weather keeps its original clock while the fleet yields to the rescue flight.
+  if (s.incident) return advanceRescue({ ...s, time, weather }, dt);
   if (crossing >= 26) crossing -= 54;
   let now = { ...s, time, weather, crossing };
   if (s.crossing < 0 && crossing >= 0) now = { ...attract(now), crossing };
+  if (s.crossing < 11.5 && crossing >= 11.5) {
+    const event = intercept(now, contact(now));
+    if (event.incident) return event;
+  }
   const fields = s.fields.map((f) => {
     if (!f.run || holdReason(now, f.run)) return f;
     const r = { ...f.run };
@@ -136,7 +156,8 @@ export function advance(s: Sector, dt: number): Sector {
       if (r.meters === r.road.length) r.leg = 'Extracting';
     } else if (r.leg === 'Extracting') {
       r.cargo += Math.min(left(f), capacityKg - r.cargo, Math.round(dt * (800 + f.ore.grade * 23)));
-      if (r.cargo >= capacityKg || r.cargo + f.delivered >= reserve(f.ore)) r.leg = 'Inbound';
+      if (r.cargo >= capacityKg || r.cargo + f.delivered + f.lost >= reserve(f.ore))
+        r.leg = 'Inbound';
     } else if (r.leg === 'Inbound') {
       r.meters = Math.max(0, r.meters - 29 * dt);
       if (!r.meters) r.leg = 'Unloading';
@@ -148,7 +169,7 @@ export function advance(s: Sector, dt: number): Sector {
           ...f,
           delivered,
           run:
-            r.recall || delivered >= reserve(f.ore)
+            r.recall || delivered + f.lost >= reserve(f.ore)
               ? undefined
               : { ...r, leg: 'Outbound' as const, cargo: 0, unload: 0 },
         };
@@ -181,17 +202,18 @@ export function restore(site: number, survey: Survey, raw: string | null): Secto
       const item = data.fields[i];
       const delivered = Math.floor(num(item?.delivered, 0, reserve(f.ore)));
       const saved = item?.run;
-      const base = { ...f, delivered };
+      const lost = Math.floor(num(item?.lost, 0, reserve(f.ore) - delivered));
+      const base = { ...f, delivered, lost };
       if (
         !saved ||
         !['Outbound', 'Extracting', 'Inbound', 'Unloading'].includes(saved.leg) ||
-        delivered === reserve(f.ore)
+        delivered + lost === reserve(f.ore)
       )
         return base;
       const road = route(site, saved.home, f.ore, survey.colonies);
       if (!road) return base;
       const cargo = Math.floor(
-        num(saved.cargo, 0, Math.min(capacityKg, reserve(f.ore) - delivered)),
+        num(saved.cargo, 0, Math.min(capacityKg, reserve(f.ore) - delivered - lost)),
       );
       const meters =
         saved.leg === 'Extracting'
@@ -212,14 +234,39 @@ export function restore(site: number, survey: Survey, raw: string | null): Secto
         },
       };
     });
-    return {
+    const state: Sector = {
       site,
       fields,
+      recovered: Math.floor(num(data.recovered, 0, 1e9)),
+      destroyed: Math.floor(num(data.destroyed, 0, 1e9)),
       time: num(data.time, 0, 1e9),
       weather: num(data.weather, -82, 32, -72),
       crossing: num(data.crossing, -28, 26, -9),
       target: { x: num(data.target?.x, -940, 940), z: num(data.target?.z, -940, 940) },
     };
+    const mission = loadMission(data.incident, state);
+    if (mission) state.incident = mission;
+    const report = data.report;
+    if (
+      !mission &&
+      report &&
+      Number.isInteger(report.index) &&
+      fields[report.index] &&
+      !fields[report.index].run &&
+      typeof report.saved === 'boolean' &&
+      Number.isInteger(report.cargo) &&
+      report.cargo >= 0 &&
+      report.cargo <= capacityKg &&
+      (report.home === null || survey.colonies.some((c) => c.name === report.home))
+    ) {
+      state.report = {
+        index: report.index,
+        home: report.home,
+        cargo: report.cargo,
+        saved: report.saved,
+      };
+    }
+    return state;
   } catch {
     return empty;
   }
@@ -227,6 +274,7 @@ export function restore(site: number, survey: Survey, raw: string | null): Secto
 
 // Recalculate clearances after a new building goes up, without resetting a load.
 export function replan(s: Sector, colonies: Colony[]) {
+  if (s.incident) return s;
   const fields = s.fields.map((f) => {
     const r = f.run;
     if (!r) return f;
@@ -235,4 +283,14 @@ export function replan(s: Sector, colonies: Colony[]) {
     return { ...f, run: { ...r, road, meters: (r.meters / r.road.length) * road.length } };
   });
   return { ...s, fields };
+}
+
+// Exercises use the sector geometry, with a separate crew and inventory.
+export function rescueDrill(site: number) {
+  const sim = deploy(newSector(site), 0, null, { scanned: true, colonies: [] });
+  const r = sim.fields[0].run!;
+  r.leg = 'Extracting';
+  r.meters = r.road.length;
+  r.cargo = 8400;
+  return breach(sim, 0);
 }

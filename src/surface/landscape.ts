@@ -118,6 +118,8 @@ export function makeTerrain(site: number) {
     sun: { value: solar },
     sweep: { value: -1 },
     front: { value: new T.Vector2() },
+    rift: { value: new T.Vector4() },
+    lifter: { value: new T.Vector3() },
     quake: { value: new T.Vector4() },
     trail: { value: Array.from({ length: 9 }, () => new T.Vector2()) },
     crawlers: { value: resources.map(() => new T.Vector3()) },
@@ -136,7 +138,8 @@ export function makeTerrain(site: number) {
       vertexShader: `
     attribute vec3 terrain;
     varying vec3 n,p,geo;
-    uniform vec4 quake;
+    uniform vec4 quake,rift;
+    uniform vec3 lifter;
     uniform float build;
     void main(){
      p=position;n=normal;geo=terrain;
@@ -148,6 +151,14 @@ export function makeTerrain(site: number) {
        p.y+=swell*(6.2+1.6*cos(r*.28-quake.w*4.));
        n.xz+=offset*swell*.016;
      }
+     if(rift.w>.5){
+       float t=rift.z;
+       float d=distance(p.xz,rift.xy+vec2(-154.,-80.));
+       float v=distance(p.xz,rift.xy);
+       float erupt=smoothstep(1.,3.,t)*(1.-smoothstep(4.,9.,t));
+       p.y+=erupt*(6.+3.*sin(.27*d-3.*t))*exp(-.00046*d*d);
+       p.y+=smoothstep(17.45,18.25,t)*(1.-smoothstep(18.,21.,t))*sin(.22*v-4.*t)*6.*exp(-.016*v);
+     }
      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
       fragmentShader:
@@ -155,7 +166,8 @@ export function makeTerrain(site: number) {
         `
     varying vec3 n,p,geo;
     uniform float sweep,scanned,build,limit,selected;
-    uniform vec4 quake;
+    uniform vec4 quake,rift;
+    uniform vec3 lifter;
     uniform vec2 front;
     uniform vec2 trail[9];
     uniform vec3 crawlers[5];
@@ -237,6 +249,21 @@ export function makeTerrain(site: number) {
           float shadow=1.-smoothstep(9.,22.,length(offset+sun.xz*6.));
           color*=1.-shadow*.66;
         }
+      }
+      if(rift.w>.5){
+        float t=rift.z;
+        vec2 delta=p.xz-rift.xy;
+        float d=length(delta+vec2(154.,80.));
+        float hit=length(delta);
+        float dust=smoothstep(1.,3.,t)*(1.-smoothstep(19.,22.,t));
+        vec2 q=delta+vec2(154.,80.);
+        float l=clamp(dot(q,vec2(.006,.0032)),0.,1.);
+        float shadow=length(q-vec2(105.,112.)*l);
+        color*=1.-.62*dust*(1.-smoothstep(27.,67.,shadow));
+        color*=1.-.59*lifter.z*(1.-smoothstep(12.,46.,length(p.xz-lifter.xy-vec2(12.,25.))));
+        color+=.26*exp(-abs(d-37.*t)*.25)*(1.-smoothstep(0.,5.,t));
+        color+=.24*exp(-abs(hit-57.*(t-17.5))*.22)*(1.-smoothstep(18.,22.,t));
+        color*=1.-.49*smoothstep(17.6,18.8,t)*(1.-smoothstep(20.,23.,t))*(1.-smoothstep(25.,62.,hit));
       }
       if(quake.z>0.){
         float d=distance(p.xz,quake.xy);

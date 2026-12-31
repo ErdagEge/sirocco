@@ -1,6 +1,6 @@
 # SIROCCO
 
-Survey Khepri from orbit, land in six desert regions and manage a fleet of harvesters in the path of sandstorms and underground creatures.
+Survey Khepri from orbit, land in six desert regions and manage a fleet of harvesters. When a sandworm breaches, dispatch a carryall to lift the rig out of its path.
 
 ![SIROCCO orbital dashboard](docs/orbital-view.jpg)
 
@@ -39,7 +39,20 @@ Scan results and named settlements are stored in this browser for each site. Cle
 
 Open **Signals** for wind, the storm countdown and the live seismograph. **Simulate storm** brings the next front in early. At peak winds the crews secure their loads and wait. **Clear storm** ends this weather event and resets the forecast.
 
-A passing dune leviathan leaves a moving ridge and concentric pressure waves. **Track creature** follows the contact and shows depth and distance to the nearest rig, or to the relay when the fleet is idle. During a quiet interval, **Send seismic pulse** draws a creature toward the active field. A crew within 110 m cuts its engines. Once the hazard passes, work resumes automatically.
+A passing dune leviathan leaves a moving ridge and concentric pressure waves. **Track creature** follows the contact and shows depth and distance to the nearest rig, or to the relay when the fleet is idle. During a quiet interval, **Send seismic pulse** draws a creature toward the active field. A crew within 110 m cuts its engines. Once a contact passes without breaching, work resumes automatically.
+
+## Sandworm rescue
+
+![A carryall lifting a harvester clear of a sandworm at Aster Ridge](docs/rescue.jpg)
+
+To practice, choose **Descend to surface** and then **Rescue drill** in Survey or Signals. A drill uses a separate harvester with an 8.4 t load. You can exit or repeat it without changing the live fleet, clock or inventory.
+
+- **Live encounters** can start when an underground contact passes within 135 m of a loaded harvester during its approach. To trigger a live mission yourself, select an active rig in Harvest and choose **Lure sandworm**. New encounters wait for clear weather.
+- **Dispatch carryall** launches Kestrel. The launch window lasts 11 seconds. Auto-dispatch is enabled at the start of every encounter and launches at 8 seconds. Turn it off to practice manual timing. The emergency clock runs at 1× even when normal operations are accelerated.
+- **Wide view** shows the breach zone from above. **Flight camera** follows the approach, four-point pickup, climb, return and release. Pause the simulation to inspect the scene. The topographic fallback shows the worm, aircraft and rig on a map.
+- **Mission results** close the affected route. A successful pickup banks the cargo exactly once. A missed launch loses the rig and its load, which stays deducted from the deposit. You can deploy a replacement. Other crews wait until you close the report. The orbital dossier records recoveries and losses.
+
+The browser saves live rescues with the regional survey. If you return to orbit mid-flight, descending at the same site resumes the emergency. A practice drill is temporary.
 
 ## Local development
 

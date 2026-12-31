@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { clamp } from '../model';
+import { flightPlan, ease } from './rescue';
+import { frameRescue, rescueMap, rescueView } from './rescueView';
 import { makeFleet } from './fleet';
 import { makeStorm } from './storm';
 import { contact, position, storm, type Sector } from './operations';
@@ -65,6 +67,9 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
   const ray = new T.Raycaster();
   const fleet = makeFleet(site, scene, dispose);
   const weather = makeStorm(scene);
+  let stage: ReturnType<typeof rescueView> | undefined;
+  let wide = false;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let sector: Sector | undefined;
   let follow: Target | undefined;
   let layout: T.Group | undefined;
@@ -100,6 +105,9 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
         list[i] ? v.set(list[i].x, list[i].z, i === 0 ? 65 : 36) : v.set(0, 0, 0),
       );
     }
+    const plan = sector?.incident ? flightPlan(sector) : undefined;
+    if (plan && !stage) stage = rescueView(site, scene);
+    stage?.(plan, canvas.height);
     if (sector) {
       updateTargets(labels, sector);
       const marker = locate(sector, follow);
@@ -118,7 +126,17 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
         const p = run && position(run);
         u.crawlers.value[i].set(p?.x ?? 0, p?.z ?? 0, p ? 1 : 0);
       });
-      fleet(sector, canvas.height);
+      fleet(sector, canvas.height, plan);
+      if (plan) {
+        const { p, t, rig, destroyed, craft, success } = plan;
+        u.quake.value.z = 0;
+        u.crawlers.value[sector.incident!.index].set(rig.x, rig.z, destroyed ? 0 : 1);
+        u.rift.value.set(p.x, p.z, t, 1);
+        u.lifter.value.set(craft.x, craft.z, success ? 1 : 0);
+      } else {
+        u.rift.value.w = 0;
+        u.lifter.value.z = 0;
+      }
       const event = storm(sector);
       u.front.value.set(event.front, event.strength);
       weather(sector);
@@ -152,11 +170,12 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
       );
     else if (camera.view?.enabled) camera.clearViewOffset();
     camera.rotateZ(-0.11 * Math.sin(t * Math.PI));
+    if (plan) frameRescue(site, camera, plan, wide, reducedMotion);
     camera.updateMatrixWorld();
     u.sweep.value = frame.sweep;
-    u.scanned.value = Number(frame.scanned);
+    u.scanned.value = Number(!plan && frame.scanned);
     u.selected.value = frame.selected;
-    u.build.value = Number(!!frame.candidate);
+    u.build.value = Number(!plan && !!frame.candidate);
     if (frame.candidate) u.footprint.value.set(frame.candidate.x, frame.candidate.z, +frame.valid);
     renderer.render(scene, camera);
     updateLabels(labels, (p, height) => {
@@ -190,9 +209,19 @@ export function createEngine(canvas: HTMLCanvasElement, site: number, labels: HT
   }
   return {
     flat: false,
+    rescueAngle(next: boolean) {
+      wide = next;
+      render();
+    },
     simulate(data: Sector) {
       const old = sector;
       sector = data;
+      if (!!old?.incident !== !!data.incident) {
+        cancelAnimationFrame(tween);
+        follow = undefined;
+        wide = false;
+        view = { ...home };
+      }
       // Idle sectors keep the GPU asleep until the next weather or seismic event.
       if (
         old &&
@@ -318,6 +347,7 @@ function mapEngine(canvas: HTMLCanvasElement, site: number, labels: HTMLDivEleme
     frame: Frame;
   const factor = () => (scale * Math.min(canvas.clientWidth, canvas.clientHeight)) / 2100;
   let sector: Sector | undefined, follow: Target | undefined;
+  let wide = false;
   const middle = () => canvas.height * (canvas.width / canvas.height < 0.85 ? 0.38 : 0.5);
   const project = (p: Location) => [
     canvas.width / 2 + (p.x - center.x) * factor(),
@@ -327,6 +357,15 @@ function mapEngine(canvas: HTMLCanvasElement, site: number, labels: HTMLDivEleme
     if (!frame) return;
     canvas.width = canvas.clientWidth;
     canvas.height = canvas.clientHeight;
+    const plan = sector?.incident ? flightPlan(sector) : undefined;
+    if (plan) {
+      const f = plan.success ? ease(plan.t, 18, 23) : 0;
+      center = {
+        x: plan.p.x - 52 + (plan.craft.x - plan.p.x + 52) * f,
+        z: plan.p.z - 28 + (plan.craft.z - plan.p.z + 28) * f,
+      };
+      scale = wide ? 1.2 : 3.35;
+    }
     const [x, y] = project({ x: -1440, z: -1440 });
     ctx.fillStyle = '#20170f';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -338,6 +377,10 @@ function mapEngine(canvas: HTMLCanvasElement, site: number, labels: HTMLDivEleme
       ctx.beginPath();
       ctx.arc(x, y, r * factor(), 0, Math.PI * 2);
       ctx.stroke();
+    }
+    if (plan) {
+      rescueMap(ctx, plan, project, factor());
+      return;
     }
     if (sector) {
       updateTargets(labels, sector);
@@ -389,7 +432,17 @@ function mapEngine(canvas: HTMLCanvasElement, site: number, labels: HTMLDivEleme
   }
   return {
     flat: true,
+    rescueAngle(next: boolean) {
+      wide = next;
+      draw();
+    },
     simulate(data: Sector) {
+      if (!!data.incident !== !!sector?.incident) {
+        center = { x: 0, z: 0 };
+        scale = 1;
+        wide = false;
+        follow = undefined;
+      }
       sector = data;
       const p = locate(sector, follow);
       if (p) center = p;

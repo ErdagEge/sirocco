@@ -10,6 +10,8 @@ import {
   Radio,
   RotateCcw,
   Truck,
+  Plane,
+  TriangleAlert,
   Wind,
 } from 'lucide-react';
 import { pad } from '../model';
@@ -108,6 +110,7 @@ type HarvestProps = {
   setHome: (depot: string | null) => void;
   choose: (i: number) => void;
   launch: () => void;
+  lure: () => void;
   stop: () => void;
   track: () => void;
   overview: () => void;
@@ -120,6 +123,7 @@ export function Harvest({
   setHome,
   choose,
   launch,
+  lure,
   stop,
   track,
   overview,
@@ -158,6 +162,11 @@ export function Harvest({
             </div>
           ))}
         </details>
+      )}
+      {s.recovered + s.destroyed > 0 && (
+        <p className="sorties">
+          Rescues {pad(s.recovered)} · Rigs lost {pad(s.destroyed)}
+        </p>
       )}
       <label>
         Mineral deposit
@@ -235,6 +244,19 @@ export function Harvest({
                 {r.recall ? 'Returning' : 'Recall'}
               </button>
             </div>
+            {!r.recall && r.leg !== 'Unloading' && s.weather < 0 && (
+              <>
+                <button
+                  className="rescueDrill"
+                  onClick={lure}
+                  title="Start a live rescue. Missed launches cost the rig and cargo."
+                >
+                  <TriangleAlert />
+                  Lure sandworm
+                </button>
+                <p>Live rescue · Rig and cargo at risk.</p>
+              </>
+            )}
           </div>
         </>
       )}
@@ -268,6 +290,7 @@ export function Harvest({
   );
 }
 export function Signals({
+  drill,
   s,
   trigger,
   clear,
@@ -275,6 +298,7 @@ export function Signals({
   lure,
 }: {
   s: Sector;
+  drill: () => void;
   trigger: () => void;
   clear: () => void;
   track: () => void;
@@ -333,6 +357,10 @@ export function Signals({
         {c.amplitude ? <Crosshair /> : <Drill />}
         {c.amplitude ? 'Track creature' : 'Send seismic pulse'}
         <ChevronRight />
+      </button>
+      <button className="rescueDrill" onClick={drill}>
+        <Plane />
+        Rescue drill
       </button>
     </section>
   );
